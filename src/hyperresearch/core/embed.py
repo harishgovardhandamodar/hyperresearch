@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from hyperresearch.search.filters import SearchFilters
 
 DEFAULT_MODELS = {
+    "local": "nomic-embed-text:latest",
     "voyage": "voyage-3-lite",
     "openai": "text-embedding-3-small",
 }
@@ -65,8 +66,22 @@ def _http_embed(provider: str, model: str, texts: list[str]) -> list[list[float]
 
     import httpx
 
+    from hyperresearch.local.guard import local_only_active
+
+    blocked = local_only_active()
     try:
+        if provider == "local":
+            from hyperresearch.local.client import LocalLLMClient
+            from hyperresearch.local.config import ResolvedLocalConfig
+
+            with LocalLLMClient(ResolvedLocalConfig.load()) as client:
+                return client.embed(texts, model=model or None)
         if provider == "voyage":
+            if blocked:
+                raise EmbeddingError(
+                    "local-only mode: hosted embeddings provider 'voyage' is blocked; "
+                    "set [embeddings] provider = \"local\""
+                )
             key = os.environ.get("VOYAGE_API_KEY")
             if not key:
                 raise EmbeddingError("VOYAGE_API_KEY not set")
@@ -80,6 +95,11 @@ def _http_embed(provider: str, model: str, texts: list[str]) -> list[list[float]
             data = resp.json()["data"]
             return [d["embedding"] for d in data]
         if provider == "openai":
+            if blocked:
+                raise EmbeddingError(
+                    "local-only mode: hosted embeddings provider 'openai' is blocked; "
+                    "set [embeddings] provider = \"local\""
+                )
             key = os.environ.get("OPENAI_API_KEY")
             if not key:
                 raise EmbeddingError("OPENAI_API_KEY not set")
@@ -120,8 +140,8 @@ def embed_sync(vault, batch_size: int = 32) -> dict:
     cfg = vault.config.embeddings
     if cfg.provider == "none":
         raise EmbeddingError(
-            "embeddings disabled: set [embeddings] provider = \"voyage\" or "
-            "\"openai\" in .hyperresearch/config.toml"
+            "embeddings disabled: set [embeddings] provider = \"local\" (or "
+            "\"voyage\" / \"openai\" when not in local-only mode) in .hyperresearch/config.toml"
         )
     model = cfg.model or DEFAULT_MODELS.get(cfg.provider, "")
     conn = vault.db

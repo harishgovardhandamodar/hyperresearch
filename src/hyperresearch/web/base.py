@@ -191,6 +191,13 @@ def get_provider(
     gates: JunkGates | None = None,
 ) -> WebProvider:
     """Load a web provider by name. Falls back to builtin if none specified."""
+    from hyperresearch.local.guard import local_only_active
+
+    if local_only_active():
+        from hyperresearch.local.guard import assert_local_web_provider
+
+        assert_local_web_provider(name or "builtin")
+
     if name is None or name == "builtin":
         from hyperresearch.web.builtin import BuiltinProvider
 

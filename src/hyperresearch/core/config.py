@@ -141,14 +141,50 @@ class EmbeddingSettings:
     """Semantic-search embedding provider ([embeddings] section).
 
     provider "none" (default) disables semantic search entirely — no API key
-    needed for any core functionality. "voyage" and "openai" call the
-    respective APIs (VOYAGE_API_KEY / OPENAI_API_KEY env vars).
+    needed for any core functionality. "local" calls the configured
+    OpenAI-compatible local gateway ([local_ai]), "voyage" and "openai" call
+    the respective hosted APIs (VOYAGE_API_KEY / OPENAI_API_KEY env vars).
     """
 
-    provider: str = "none"  # none | voyage | openai
+    provider: str = "none"  # none | local | voyage | openai
     model: str = ""  # provider default when empty
     # How much of each note to embed: title + summary + first N body chars
     body_chars: int = 1500
+
+
+@dataclass(frozen=True)
+class LocalAISettings:
+    """Local-only inference via fox-services / vLLM gateways ([local_ai] section).
+
+    The `[local_ai]` section configures the self-contained local runner
+    (`hyperresearch local run`) and, when `[embeddings] provider = "local"`,
+    local embeddings. All chat/embedding traffic goes to OpenAI-compatible
+    `/v1` endpoints listed in `base_urls` (tried in order with failover).
+    With `local_only = true` (the default), the guard rejects non-local
+    hosts, cloud model IDs and hosted AI web search providers.
+    """
+
+    enabled: bool = True
+    local_only: bool = True
+    base_urls: tuple[str, ...] = (
+        "http://axiom-dgx:8210/v1",
+        "http://axiom-01-dgx:8210/v1",
+    )
+    default_model: str = "qwen4:35b-a3b-q4_K_M"
+    embedding_model: str = "nomic-embed-text:latest"
+    # role -> model id; inherits default_model for any omitted role
+    models: dict = field(default_factory=dict)
+    allowed_hosts: tuple[str, ...] = (
+        "axiom-dgx", "axiom-01-dgx", "localhost", "127.0.0.1", "::1",
+    )
+    timeout_s: float = 900.0
+    connect_timeout_s: float = 10.0
+    max_retries: int = 2
+    concurrency: int = 4
+    temperature: float = 0.3
+    max_tokens: int = 8192
+    api_key_env: str = "LOCAL_AI_API_KEY"
+    allow_cloud_providers: bool = False
 
 
 @dataclass(frozen=True)
@@ -259,6 +295,7 @@ class VaultConfig:
     lint: LintSettings = field(default_factory=LintSettings)
     ranking: RankingSettings = field(default_factory=RankingSettings)
     embeddings: EmbeddingSettings = field(default_factory=EmbeddingSettings)
+    local_ai: LocalAISettings = field(default_factory=LocalAISettings)
     chrome: ChromeSettings = field(default_factory=ChromeSettings)
     scholar: ScholarSettings = field(default_factory=ScholarSettings)
 
@@ -308,6 +345,7 @@ class VaultConfig:
             lint=_build_section(LintSettings, data.get("lint", {})),
             ranking=_build_section(RankingSettings, data.get("ranking", {})),
             embeddings=_build_section(EmbeddingSettings, data.get("embeddings", {})),
+            local_ai=_build_section(LocalAISettings, data.get("local_ai", {})),
             chrome=_build_section(ChromeSettings, data.get("chrome", {})),
             scholar=_build_section(ScholarSettings, data.get("scholar", {})),
             auto_sync=sync.get("auto_sync", cls.auto_sync),
@@ -377,6 +415,7 @@ class VaultConfig:
         lines += self._section_lines("lint", self.lint)
         lines += self._section_lines("ranking", self.ranking)
         lines += self._section_lines("embeddings", self.embeddings)
+        lines += self._section_lines("local_ai", self.local_ai)
         lines += self._section_lines("chrome", self.chrome)
         lines += self._section_lines(
             "scholar",

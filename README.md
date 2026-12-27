@@ -64,6 +64,30 @@ These are the same kind of hosted Deep runs that put Hyperresearch at #1 on DRAC
 Browse the vault by DOI, venue, citation count, retraction status, or retrieved
 manuscript version with [scholarly metadata filters](docs/source-search.md).
 
+## Local-AI-only mode (no Claude Code, Codex, or cloud AI)
+
+This fork also ships a standalone Python runner that runs the same 16-step
+pipeline against **local-only inference** on `axiom-dgx` / `axiom-01-dgx`
+(`fox-services` OpenAI-compatible gateway at `:8210/v1`, or any local
+vLLM/Ollama `/v1` endpoint), with `nomic-embed-text:latest` embeddings and
+public scholarly/web sources (OpenAlex, Crossref, SEC EDGAR, arXiv, direct
+fetch). A policy guard blocks cloud LLM/embedding endpoints, `*:cloud` model
+routes and hosted AI search providers (Exa, Tavily, Firecrawl) before any
+request is sent. The upstream Claude Code and Codex install targets are
+preserved.
+
+```bash
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[dev]"
+.venv/bin/hpr local init ./my-research
+.venv/bin/hpr local doctor
+.venv/bin/hpr local run "How do KV-cache compression methods affect long-context inference?" \
+  --vault ./my-research --profile local
+```
+
+See [docs/local-ai.md](docs/local-ai.md) for endpoints, failover, `[local_ai]`
+config, local profiles (`local-light`, `local`, `local-premier`), the guard
+policy, and the full CLI.
+
 ## Install
 
 Works in **Claude Code** and **OpenAI Codex**: same pipeline, same vault.
