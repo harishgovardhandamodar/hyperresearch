@@ -128,6 +128,7 @@
     font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; cursor: pointer; letter-spacing: 1px;
   }
   .term-input button:hover { background: #fff; }
+  .term-input button.resume { background: var(--warn); }
   .term-input button:disabled { opacity: .45; cursor: wait; }
   .section-head {
     margin: 44px 0 14px; font-size: 11px; letter-spacing: 2.5px; text-transform: uppercase;
@@ -207,6 +208,7 @@
         <option value="local">local</option>
         <option value="local-premier">local-premier</option>
       </select>
+      <button type="button" class="resume" id="resumeButton" style="display:none">RESUME</button>
       <button type="submit" id="runButton">RUN</button>
     </form>
   </section>
@@ -245,6 +247,7 @@ const STAGES = [
 let selectedTag = null;
 let selectedManifest = null;
 let selectedQuery = "";
+let selectedError = "";
 let pollTimer = null;
 let echoLines = [];
 
@@ -302,6 +305,8 @@ function renderStages(manifest) {
   nav.appendChild(chat);
   $("progressFill").style.width = progress + "%";
   renderWorkflow(manifest, states, active);
+  const rb = $("resumeButton");
+  if (rb) rb.style.display = (manifest && ["failed", "blocked"].includes(manifest.status)) ? "" : "none";
 }
 function renderWorkflow(manifest, states, active) {
   const wrap = $("workflow");
@@ -318,7 +323,8 @@ function renderWorkflow(manifest, states, active) {
     const ul = document.createElement("ul");
     for (const s of st.steps) {
       if (!expected.includes(s)) continue;
-      const status = (steps[s] && steps[s].status) || "pending";
+      let status = (steps[s] && steps[s].status) || "pending";
+      if (status === "running" && manifest && ["failed", "blocked"].includes(manifest.status)) status = "failed";
       const li = document.createElement("li");
       li.className = status === "pending" ? "" : status;
       const ic = status === "done" ? "✓" : status === "running" ? "▶" : status === "failed" ? "✗" : "○";
@@ -370,6 +376,10 @@ function renderEvents(events, manifest) {
       body.appendChild(line("warn", "! blocked on " + esc(ev.blocked_on) + " (sources=" + esc(ev.sources_fetched) + ")"));
     }
   }
+  if (selectedError && manifest && ["failed", "blocked"].includes(manifest.status)) {
+    body.appendChild(line("bad", "✗ " + esc(selectedError.slice(0, 260))));
+    body.appendChild(line("dim", "hint: press RESUME to continue from the last completed step"));
+  }
   body.scrollTop = body.scrollHeight;
 }
 async function refreshSelected() {
@@ -378,6 +388,7 @@ async function refreshSelected() {
     const detail = await getJSON("/runs/" + encodeURIComponent(selectedTag));
     selectedManifest = detail.manifest;
     selectedQuery = detail.query || (detail.live && detail.live.query) || selectedQuery;
+    selectedError = (detail.live && detail.live.error) || "";
     renderStages(selectedManifest);
     $("termTitle").textContent = "hpr — " + selectedTag;
     const events = await getJSON("/runs/" + encodeURIComponent(selectedTag) + "/events?tail=500");
@@ -425,6 +436,7 @@ function selectRun(tag, userClicked) {
   selectedTag = tag;
   selectedManifest = null;
   selectedQuery = "";
+  selectedError = "";
   echoLines = [];
   reportLoadedFor = null;
   $("reportPanel").classList.remove("open");
@@ -526,6 +538,24 @@ $("runForm").addEventListener("submit", async (ev) => {
   } finally {
     btn.disabled = false;
     input.focus();
+  }
+});
+$("resumeButton").addEventListener("click", async () => {
+  if (!selectedTag) return;
+  const btn = $("resumeButton");
+  btn.disabled = true;
+  $("termBody").appendChild(line("warn", "… resuming " + esc(selectedTag) + " from last completed step"));
+  try {
+    const r = await fetch("/runs/" + encodeURIComponent(selectedTag) + "/resume", { method: "POST" });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.detail || ("HTTP " + r.status));
+    selectedError = "";
+    await refreshSelected();
+    await loadRuns();
+  } catch (e) {
+    $("termBody").appendChild(line("bad", "✗ resume failed: " + esc(String(e.message || e))));
+  } finally {
+    btn.disabled = false;
   }
 });
 async function poll() {

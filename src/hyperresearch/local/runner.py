@@ -56,6 +56,18 @@ def _source_budget(already: int, ceiling: int | None, profile_target: int) -> in
     return max(0, target)
 
 
+def _sort_by_scores(pool: list[Candidate], scores: dict[int, float]) -> None:
+    """Sort candidates by LLM utility scores (keyed by original pool index).
+
+    Never call ``pool.index(c)`` inside a sort key: CPython clears the list
+    while computing sort keys, so ``index()`` raises ``ValueError: ... is
+    not in list``. Snapshot positions first (by identity — Candidate is
+    unhashable due to its ``extra`` dict).
+    """
+    positions = {id(c): i for i, c in enumerate(pool)}
+    pool.sort(key=lambda c: scores.get(positions.get(id(c), -1), 5.0), reverse=True)
+
+
 def _parse_length_detail(detail: str) -> tuple[int, int, int] | None:
     """Parse `(count) words|chars vs target (low)-(high)` from a verify detail."""
     parsed = re.search(r"(\d+)\s+(?:words|chars) vs target (\d+)-(\d+)", detail)
@@ -487,7 +499,7 @@ class LocalPipeline:
                 for s in as_list(raw, key="scores")
                 if isinstance(s, dict) and str(s.get("index", "")).isdigit()
             }
-            pool.sort(key=lambda c: scores.get(pool.index(c), 5.0), reverse=True)
+            _sort_by_scores(pool, scores)
 
         target = self.max_sources or self.profile.source_target[1]
         saved = self._fetch_candidates(pool[: max(target * 2, target)])

@@ -133,6 +133,18 @@ class TestSourceBudget:
         assert _source_budget(already=0, ceiling=100, profile_target=12) == 12
 
 
+class TestSortByScores:
+    def test_reorders_by_index_scores(self):
+        from hyperresearch.local.runner import _sort_by_scores
+        from hyperresearch.local.search import Candidate
+
+        pool = [
+            Candidate(url=f"https://x/{i}", title=f"t{i}", extra={"doi": f"d{i}"}) for i in range(5)
+        ]
+        _sort_by_scores(pool, {0: 1.0, 2: 18.0, 4: 9.0})
+        assert [c.url for c in pool] == ["https://x/2", "https://x/4", "https://x/1", "https://x/3", "https://x/0"]
+
+
 class TestParseLengthDetail:
     def test_words_and_chars(self):
         from hyperresearch.local.runner import _parse_length_detail

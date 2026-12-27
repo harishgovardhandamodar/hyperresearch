@@ -94,7 +94,7 @@ class TestDashboardUI:
         assert resp.headers["content-type"].startswith("text/html")
         html = resp.text
         # Stage labels are CSS-uppercased ("Ask" renders as ASK), so match source casing.
-        for marker in ("hyperresearch", "Ask", "Plan", "Gather", "Verify", "Report", "/hyperresearch", 'id="workflow"'):
+        for marker in ("hyperresearch", "Ask", "Plan", "Gather", "Verify", "Report", "/hyperresearch", 'id="workflow"', 'id="resumeButton"'):
             assert marker in html
 
     def test_info_json(self, tmp_path):
