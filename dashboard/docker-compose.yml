@@ -1,9 +1,10 @@
 # fox-hyperresearch dashboard: OpenWebUI chat + hyperresearch-api service.
 #
-#   cp .env.example .env   # adjust vault path / gateway IPs if needed
+#   cp .env.example .env   # set OPENWEBUI_ADMIN_* + adjust vault/IPs as needed
 #   docker compose up -d --build
-#   -> OpenWebUI on http://<this-host>:3000 (create the admin account on
-#      first visit, then set ENABLE_SIGNUP=false in .env and restart)
+#   -> OpenWebUI on http://<this-host>:3000. The provisioner service creates
+#      the admin (from .env), imports the fox-hyperresearch tool and the
+#      workspace model preset automatically on first up.
 #
 # The API service is NOT published on the host: only OpenWebUI (server-side
 # Tools) can reach it on the internal compose network. Chat traffic goes
@@ -45,10 +46,14 @@ services:
       ENABLE_OPENAI_API: "true"
       OPENAI_API_BASE_URLS: ${OPENAI_API_BASE_URLS:-http://axiom-dgx:8210/v1,http://axiom-01-dgx:8210/v1}
       OPENAI_API_KEYS: ${OPENAI_API_KEYS:-sk-local}
-      # First visit: sign up to create the admin. Then set false in .env.
+      # First signup (by the provisioner) becomes admin; OpenWebUI then
+      # disables further signups automatically. Keep true for provisioning.
       ENABLE_SIGNUP: ${ENABLE_SIGNUP:-true}
       DEFAULT_USER_ROLE: user
       HYPERRESEARCH_API_URL: http://hyperresearch-api:8000
+      # Our tool does stdlib HTTP calls; keep tools on the classic exec
+      # loader (sandbox off) on this single-user LAN deployment.
+      ENABLE_TOOL_SANDBOX: "false"
     extra_hosts:
       - "axiom-dgx:${AXIOM_DGX_IP:-192.168.1.63}"
       - "axiom-01-dgx:${AXIOM_01_DGX_IP:-192.168.1.219}"
@@ -56,7 +61,34 @@ services:
       - "${OPENWEBUI_PORT:-3000}:8080"
     volumes:
       - open-webui-data:/app/backend/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/config', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
     restart: unless-stopped
+
+  # One-shot: creates the admin account from .env (first run), imports the
+  # fox-hyperresearch tool and workspace preset via the HTTP API, then exits.
+  # Idempotent; safe to re-run with `docker compose run --rm provisioner`.
+  provisioner:
+    image: python:3.12-slim
+    depends_on:
+      open-webui:
+        condition: service_healthy
+    environment:
+      OPENWEBUI_URL: http://open-webui:8080
+      OPENWEBUI_ADMIN_EMAIL: ${OPENWEBUI_ADMIN_EMAIL:-fox@localhost}
+      OPENWEBUI_ADMIN_PASSWORD: ${OPENWEBUI_ADMIN_PASSWORD:-}
+      OPENWEBUI_ADMIN_NAME: ${OPENWEBUI_ADMIN_NAME:-Fox}
+      HYPERRESEARCH_BASE_MODEL: ${HYPERRESEARCH_BASE_MODEL:-qwen4:35b-a3b-q4_K_M}
+      TOOL_FILE: /tools/hyperresearch_tools.py
+    volumes:
+      - ./provision.py:/provision.py:ro
+      - ./openwebui/hyperresearch_tools.py:/tools/hyperresearch_tools.py:ro
+    command: ["python3", "/provision.py"]
+    restart: "no"
 
 volumes:
   open-webui-data:

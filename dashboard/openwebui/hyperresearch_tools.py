@@ -2,22 +2,26 @@
 title: fox-hyperresearch
 author: fox
 author_url: https://github.com/harishgovardhandamodar/hyperresearch
-version: 0.1.0
+version: 0.2.0
 description: Start and inspect local-AI hyperresearch runs from OpenWebUI chat.
-requirements: -
 licence: MIT
 """
 
-# OpenWebUI custom Tool: import via Workspace -> Tools -> Create Tool ->
-# paste this file, save, and enable it (the "+" tools toggle in chat, or set
-# it as a default tool for your model in Admin settings).
+# OpenWebUI custom Tool. Provisioned automatically by dashboard/provision.py
+# (see docker-compose.yml); manual import is Workspace -> Tools -> Create
+# Tool -> paste this file. Enable it in chat with the "+" tools toggle, or
+# via the "fox-hyperresearch" workspace model preset.
 #
 # It calls the hyperresearch-api service (see dashboard/docker-compose.yml),
 # which executes the local-only `hpr local` pipeline against the configured
 # fox-services/vLLM gateways. No cloud AI is involved on either hop.
 # The API base URL comes from the HYPERRESEARCH_API_URL environment variable
 # of the OpenWebUI container (compose sets http://hyperresearch-api:8000).
+#
+# OpenWebUI requires tool methods to be `async def` (utils.plugin
+# require_async_methods); the blocking stdlib HTTP calls run in a thread.
 
+import asyncio
 import json
 import os
 import urllib.error
@@ -27,7 +31,7 @@ _API_URL = os.environ.get("HYPERRESEARCH_API_URL", "http://hyperresearch-api:800
 _REPORT_CHAR_LIMIT = 30_000
 
 
-def _request(method: str, path: str, body: dict | None = None, timeout: float = 30.0) -> dict | list:
+def _request_sync(method: str, path: str, body: dict | None = None, timeout: float = 30.0) -> dict | list:
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(
         f"{_API_URL}{path}",
@@ -45,7 +49,7 @@ def _request(method: str, path: str, body: dict | None = None, timeout: float = 
         return {"error": f"hyperresearch-api unreachable at {_API_URL}: {exc}"}
 
 
-def _report_text(vault_tag: str) -> str:
+def _report_text_sync(vault_tag: str) -> str:
     req = urllib.request.Request(f"{_API_URL}/runs/{vault_tag}/report", method="GET")
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
@@ -59,11 +63,15 @@ def _report_text(vault_tag: str) -> str:
     return text
 
 
+async def _request(method: str, path: str, body: dict | None = None, timeout: float = 30.0) -> dict | list:
+    return await asyncio.to_thread(_request_sync, method, path, body, timeout)
+
+
 class Tools:
     def __init__(self):
         self.citations = True
 
-    def start_research(
+    async def start_research(
         self,
         query: str,
         profile: str = "local",
@@ -87,9 +95,9 @@ class Tools:
             body["max_sources"] = int(max_sources)
         if tier in ("light", "full"):
             body["tier"] = tier
-        return json.dumps(_request("POST", "/runs", body))
+        return json.dumps(await _request("POST", "/runs", body))
 
-    def get_run_status(self, vault_tag: str) -> str:
+    async def get_run_status(self, vault_tag: str) -> str:
         """
         Get the status of a hyperresearch run: manifest step progress,
         live in-memory state, and whether the final report exists.
@@ -97,30 +105,30 @@ class Tools:
         :param vault_tag: The run tag returned by start_research.
         :return: JSON run status.
         """
-        return json.dumps(_request("GET", f"/runs/{vault_tag}"))
+        return json.dumps(await _request("GET", f"/runs/{vault_tag}"))
 
-    def list_runs(self, limit: int = 10) -> str:
+    async def list_runs(self, limit: int = 10) -> str:
         """
         List recent hyperresearch runs in the vault (newest first).
 
         :param limit: Maximum number of runs to return.
         :return: JSON list of runs with status and report availability.
         """
-        runs = _request("GET", "/runs")
+        runs = await _request("GET", "/runs")
         if isinstance(runs, list):
             runs = runs[: max(1, int(limit or 10))]
         return json.dumps(runs)
 
-    def get_run_report(self, vault_tag: str) -> str:
+    async def get_run_report(self, vault_tag: str) -> str:
         """
         Fetch the finished Markdown report for a completed run.
 
         :param vault_tag: The run tag returned by start_research.
         :return: The report Markdown (truncated if very long).
         """
-        return _report_text(vault_tag)
+        return await asyncio.to_thread(_report_text_sync, vault_tag)
 
-    def resume_research(self, vault_tag: str) -> str:
+    async def resume_research(self, vault_tag: str) -> str:
         """
         Resume a failed or interrupted hyperresearch run from its last
         completed step (finished steps are skipped via their artifacts).
@@ -128,9 +136,9 @@ class Tools:
         :param vault_tag: The run tag to resume.
         :return: JSON acknowledgement with status "running".
         """
-        return json.dumps(_request("POST", f"/runs/{vault_tag}/resume", {}))
+        return json.dumps(await _request("POST", f"/runs/{vault_tag}/resume", {}))
 
-    def verify_run(self, vault_tag: str) -> str:
+    async def verify_run(self, vault_tag: str) -> str:
         """
         Run the upstream ship gate (`verify_run`) on a finished run:
         headings, length, citation density, quote integrity, artifacts,
@@ -139,13 +147,13 @@ class Tools:
         :param vault_tag: The run tag to verify.
         :return: JSON with passed=true/false and per-check details.
         """
-        return json.dumps(_request("GET", f"/runs/{vault_tag}/verify"))
+        return json.dumps(await _request("GET", f"/runs/{vault_tag}/verify"))
 
-    def research_doctor(self) -> str:
+    async def research_doctor(self) -> str:
         """
         Probe the local inference gateways: reachability, chat model,
         embeddings, and the local-only policy state. Takes up to a minute.
 
         :return: JSON doctor report.
         """
-        return json.dumps(_request("GET", "/doctor", timeout=300.0))
+        return json.dumps(await _request("GET", "/doctor", timeout=300.0))
