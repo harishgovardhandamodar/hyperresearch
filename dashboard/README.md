@@ -1,0 +1,107 @@
+# fox-hyperresearch dashboard (OpenWebUI)
+
+A LAN-facing [OpenWebUI](https://github.com/open-webui/open-webui) chat front
+end for this fork, wired to the **local-only** hyperresearch pipeline:
+
+- **Chat** talks to the fox-services gateway on `axiom-dgx:8210/v1`
+  (fallback `axiom-01-dgx:8210/v1`) — same local models as `hpr local run`.
+- A small FastAPI service (`hyperresearch-api`, `src/hyperresearch/dashboard/`)
+  executes `hpr local` runs in the background and exposes run status,
+  events, ship-gate verification and finished reports over HTTP.
+- An OpenWebUI **Tool** (`openwebui/hyperresearch_tools.py`) lets the chat
+  model start runs, poll status, fetch reports and resume failures.
+  Runs/reports land in the vault (`research/runs/<tag>/`,
+  `research/notes/final_report_<tag>.md`) exactly as with the CLI.
+
+No cloud AI anywhere: the pipeline enforces the `[local_ai]` local-only
+guard (see `../docs/local-ai.md`), and the API container is not published
+on the host — only OpenWebUI can reach it on the compose network.
+
+## Quickstart
+
+```bash
+cd dashboard
+cp .env.example .env     # adjust vault path / gateway IPs if needed
+docker compose up -d --build
+```
+
+Then open `http://<this-host>:3000`:
+
+1. **Sign up** — the first account created becomes the admin.
+2. In `.env`, set `ENABLE_SIGNUP=false` and restart
+   (`docker compose restart open-webui`) for single-user LAN use.
+3. **Import the Tool:** Workspace → Tools → Create Tool → paste the contents
+   of `openwebui/hyperresearch_tools.py` → Save. Enable it in chat with the
+   “+” Tools toggle (or set it as a default tool for your model).
+4. Pick a local model (e.g. `qwen4:35b-a3b-q4_K_M`) and ask, for example:
+   > Research how KV-cache compression methods affect long-context
+   > transformer inference, using local-light.
+
+   The model calls `start_research`, then `get_run_status` /
+   `get_run_report` when you ask for progress or results. Runs take
+   ~5–45 minutes depending on profile; status is also on disk at any time
+   (`hpr local status <tag> --vault <vault> --verify`).
+
+## Configuration
+
+All knobs live in `dashboard/.env` (see `.env.example`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OPENWEBUI_PORT` | `3000` | Host port for the web UI |
+| `ENABLE_SIGNUP` | `true` | Turn off after creating the admin |
+| `HYPERRESEARCH_VAULT` | `./vault` | Vault dir on the host, mounted at `/vault` (created on first run) |
+| `HYPERRESEARCH_LOCAL_BASE_URLS` | axiom-dgx, axiom-01-dgx | Inference gateways (local-only enforced) |
+| `AXIOM_DGX_IP` / `AXIOM_01_DGX_IP` | `192.168.1.63` / `.219` | LAN IPs mapped via `extra_hosts` |
+
+Point the vault at an existing vault (e.g. an absolute path) to browse its
+past runs/reports from chat. The default `./vault` is a fresh vault managed
+by the dashboard.
+
+## API reference (compose-internal)
+
+Base URL inside the compose network: `http://hyperresearch-api:8000`.
+From the host, use `docker compose exec hyperresearch-api python -c …` or
+temporarily publish port 8000.
+
+| Endpoint | Description |
+|---|---|
+| `GET /health` | Liveness, vault, active runs |
+| `GET /doctor` | Gateway/chat/embedding probes |
+| `POST /runs` | Start a run (202; 409 if one is already active) |
+| `GET /runs` | List runs with status + report availability |
+| `GET /runs/{tag}` | Manifest + live state for one run |
+| `GET /runs/{tag}/events` | `events.jsonl` tail |
+| `GET /runs/{tag}/report` | Finished report (Markdown) |
+| `POST /runs/{tag}/resume` | Resume from last completed step |
+| `GET /runs/{tag}/verify` | Upstream ship-gate verdict |
+
+Request body for `POST /runs`:
+`{"query": "...", "profile": "local|local-light|local-premier", "tier": "light|full|null", "max_sources": 10|null, "vault_tag": null}`
+
+## Operations
+
+```bash
+docker compose logs -f            # follow logs
+docker compose restart open-webui # after changing .env
+docker compose down               # stop (data volumes kept)
+docker compose down -v            # stop and wipe OpenWebUI data
+```
+
+## Troubleshooting
+
+- **No models in the picker:** check the gateway IPs in `.env`
+  (`AXIOM_DGX_IP`) — containers resolve `axiom-dgx` via `extra_hosts`, not
+  LAN DNS. Verify with
+  `docker compose exec open-webui python -c "import urllib.request; print(urllib.request.urlopen('http://axiom-dgx:8210/v1/models').status)"`.
+- **Tool calls fail / model hallucinates tags:** enable the
+  `fox-hyperresearch` tool for the chat (Workspace → Tools, toggle on), and
+  use a tool-capable model served by the gateway. Ask for `research_doctor`
+  output if unsure.
+- **Run seems stuck:** pipelines are slow on local hardware (one run at a
+  time). Check `GET /runs/{tag}/events` and the vault's
+  `research/runs/<tag>/events.jsonl`; resume with `POST /runs/{tag}/resume`
+  after a failure — completed steps are skipped.
+- **Different models per role / endpoint:** set them in the vault's
+  `[local_ai]` config (`<vault>/.hyperresearch/config.toml`) or via
+  `HYPERRESEARCH_LOCAL_MODEL` in the API service environment.

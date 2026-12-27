@@ -143,10 +143,23 @@ hpr local status <vault_tag> [--verify] [--json]
 discovery queries without fetching sources or drafting. `--resume` skips steps
 already marked `done` in the manifest with their artifacts present.
 
+## Dashboard (OpenWebUI)
+
+`dashboard/` ships a Docker Compose deployment pairing OpenWebUI chat
+(against the same local gateway) with a small FastAPI service that runs
+`hpr local` pipelines in the background and exposes run status, ship-gate
+verification and reports. An OpenWebUI Tool lets chat start runs, poll
+progress, resume failures and fetch finished reports:
+
+```bash
+cd dashboard && cp .env.example .env && docker compose up -d --build
+# -> http://<this-host>:3000 (see dashboard/README.md)
+```
+
 ## Tests
 
 ```bash
-.venv/bin/pytest -q tests/test_local
+.venv/bin/pytest -q tests/test_local tests/test_dashboard
 .venv/bin/pytest -q   # full upstream suite + local suite
 ```
 

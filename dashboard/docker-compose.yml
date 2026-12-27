@@ -1,0 +1,62 @@
+# fox-hyperresearch dashboard: OpenWebUI chat + hyperresearch-api service.
+#
+#   cp .env.example .env   # adjust vault path / gateway IPs if needed
+#   docker compose up -d --build
+#   -> OpenWebUI on http://<this-host>:3000 (create the admin account on
+#      first visit, then set ENABLE_SIGNUP=false in .env and restart)
+#
+# The API service is NOT published on the host: only OpenWebUI (server-side
+# Tools) can reach it on the internal compose network. Chat traffic goes
+# OpenWebUI -> axiom-dgx:8210/v1 directly (extra_hosts maps the LAN names).
+name: fox-hyperresearch
+
+services:
+  hyperresearch-api:
+    build:
+      context: ..
+      dockerfile: dashboard/Dockerfile.api
+    environment:
+      HYPERRESEARCH_VAULT: /vault
+      HYPERRESEARCH_LOCAL_ONLY: "1"
+      HYPERRESEARCH_LOCAL_BASE_URLS: ${HYPERRESEARCH_LOCAL_BASE_URLS:-http://axiom-dgx:8210/v1,http://axiom-01-dgx:8210/v1}
+    extra_hosts:
+      - "axiom-dgx:${AXIOM_DGX_IP:-192.168.1.63}"
+      - "axiom-01-dgx:${AXIOM_01_DGX_IP:-192.168.1.219}"
+    volumes:
+      - ${HYPERRESEARCH_VAULT:-./vault}:/vault
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    depends_on:
+      hyperresearch-api:
+        condition: service_healthy
+    environment:
+      WEBUI_NAME: fox-hyperresearch
+      ENABLE_OLLAMA_API: "false"
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URLS: ${OPENAI_API_BASE_URLS:-http://axiom-dgx:8210/v1,http://axiom-01-dgx:8210/v1}
+      OPENAI_API_KEYS: ${OPENAI_API_KEYS:-sk-local}
+      # First visit: sign up to create the admin. Then set false in .env.
+      ENABLE_SIGNUP: ${ENABLE_SIGNUP:-true}
+      DEFAULT_USER_ROLE: user
+      HYPERRESEARCH_API_URL: http://hyperresearch-api:8000
+    extra_hosts:
+      - "axiom-dgx:${AXIOM_DGX_IP:-192.168.1.63}"
+      - "axiom-01-dgx:${AXIOM_01_DGX_IP:-192.168.1.219}"
+    ports:
+      - "${OPENWEBUI_PORT:-3000}:8080"
+    volumes:
+      - open-webui-data:/app/backend/data
+    restart: unless-stopped
+
+volumes:
+  open-webui-data:
