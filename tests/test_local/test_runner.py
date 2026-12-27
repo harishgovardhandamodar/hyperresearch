@@ -112,6 +112,36 @@ class TestArtifacts:
         assert missing_headings("## A\ntext\n", ["## A", "## B"]) == ["## B"]
 
 
+class TestSourceBudget:
+    def test_no_ceiling_uses_profile_target(self):
+        from hyperresearch.local.runner import _source_budget
+
+        assert _source_budget(already=50, ceiling=None, profile_target=18) == 18
+
+    def test_ceiling_stays_strictly_below(self):
+        from hyperresearch.local.runner import _source_budget
+
+        assert _source_budget(already=0, ceiling=10, profile_target=18) == 9
+        assert _source_budget(already=5, ceiling=16, profile_target=18) == 10
+        assert _source_budget(already=9, ceiling=10, profile_target=18) == 0
+        assert _source_budget(already=13, ceiling=10, profile_target=18) == 0
+        assert _source_budget(already=0, ceiling=1, profile_target=18) == 0
+
+    def test_profile_target_can_be_the_tighter_bound(self):
+        from hyperresearch.local.runner import _source_budget
+
+        assert _source_budget(already=0, ceiling=100, profile_target=12) == 12
+
+
+class TestParseLengthDetail:
+    def test_words_and_chars(self):
+        from hyperresearch.local.runner import _parse_length_detail
+
+        assert _parse_length_detail("7463 words vs target 2500-6000 (argumentative; ±20% tolerance)") == (7463, 2500, 6000)
+        assert _parse_length_detail("35121 chars vs target 10000-20000 (char-based)") == (35121, 10000, 20000)
+        assert _parse_length_detail("no numbers here") is None
+
+
 class TestResumeSkip:
     def _pipe(self, tmp_path, *, resume=True, status="running"):
         from hyperresearch.local.runner import LocalPipeline

@@ -39,6 +39,30 @@ from hyperresearch.models.note import slugify
 
 Progress = Callable[[str], None]
 
+
+def _source_budget(already: int, ceiling: int | None, profile_target: int) -> int:
+    """How many sources one fetch call may still save.
+
+    Upstream manifest ceilings flip the run to ``blocked`` at
+    ``count >= ceiling`` (`core.runs._apply_count_ceilings`), checked at
+    every step-done reconcile. To stay autonomous, keep the run-global
+    distinct-source count strictly below the ceiling across *all* fetch
+    calls (main sweep, citation chase, gap fills). Without a ceiling the
+    per-call profile target applies, as before.
+    """
+    target = profile_target
+    if ceiling is not None:
+        target = min(target, max(0, ceiling - 1 - already))
+    return max(0, target)
+
+
+def _parse_length_detail(detail: str) -> tuple[int, int, int] | None:
+    """Parse `(count) words|chars vs target (low)-(high)` from a verify detail."""
+    parsed = re.search(r"(\d+)\s+(?:words|chars) vs target (\d+)-(\d+)", detail)
+    if not parsed:
+        return None
+    return int(parsed.group(1)), int(parsed.group(2)), int(parsed.group(3))
+
 _SYSTEM_JSON = (
     "You are a rigorous research subagent running locally. Follow the "
     "instructions exactly, ground every claim in provided sources, and "
@@ -327,6 +351,26 @@ class LocalPipeline:
             out = [self.query]
         return out[: max(limit, 4)]
 
+    def _manifest_ceiling(self) -> int | None:
+        """Authoritative max_sources: the manifest's (set at init_run), else the CLI arg."""
+        manifest = read_json(self.run_dir / "run.json", {})
+        ceiling = manifest.get("max_sources")
+        if isinstance(ceiling, int) and ceiling > 0:
+            return ceiling
+        return self.max_sources
+
+    def _existing_source_count(self) -> int:
+        """Distinct fetched source URLs already tagged with this run (upstream's count)."""
+        try:
+            row = self.vault.db.execute(
+                "SELECT COUNT(DISTINCT s.url) FROM sources s "
+                "JOIN tags t ON t.note_id = s.note_id WHERE t.tag = ?",
+                (self.vault_tag.lower(),),
+            ).fetchone()
+        except Exception:
+            return 0
+        return int(row[0]) if row else 0
+
     def _fetch_candidates(self, candidates: list[Candidate], *, tags: list[str] | None = None) -> list[str]:
         """Fetch URLs in parallel, then save notes sequentially (SQLite single thread)."""
         from hyperresearch.core.fetcher import save_fetched
@@ -359,7 +403,11 @@ class LocalPipeline:
                 pass
             todo.append(cand)
 
-        target = self.max_sources or self.profile.source_target[1]
+        already = self._existing_source_count()
+        target = _source_budget(already, self._manifest_ceiling(), self.profile.source_target[1])
+        if target <= 0:
+            self._say("  source budget exhausted (max_sources ceiling); skipping fetch")
+            return []
         todo = todo[: max(0, target * 2)]
         if not todo:
             return []
@@ -1049,9 +1097,9 @@ class LocalPipeline:
                 changed = True
             if "length-in-range" in by_name:
                 detail = by_name["length-in-range"]["detail"]
-                parsed = re.search(r"(\d+)\s+(words|chars) vs target (\d+)-(\d+)", detail)
+                parsed = _parse_length_detail(detail)
                 if parsed:
-                    count, _unit, low, high = (int(parsed.group(i)) for i in (1, 3, 4))
+                    count, low, high = parsed
                     if count > high * 1.2:
                         prompt = (
                             "Compress this report to the middle of the target length without "

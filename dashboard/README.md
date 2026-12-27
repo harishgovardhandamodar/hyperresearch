@@ -102,7 +102,11 @@ docker compose down -v            # stop and wipe OpenWebUI data
 
 ## Troubleshooting
 
-- **No models in the picker:** check the gateway IPs in `.env`
+- **No models in the picker:** `OPENAI_API_BASE_URLS` must be
+  **semicolon**-separated (OpenWebUI splits on `;`, unlike
+  `HYPERRESEARCH_LOCAL_BASE_URLS` which is comma-separated) — a
+  comma-joined value is stored as one invalid URL and yields zero models.
+  Also check the gateway IPs in `.env`
   (`AXIOM_DGX_IP`) — containers resolve `axiom-dgx` via `extra_hosts`, not
   LAN DNS. Verify with
   `docker compose exec open-webui python -c "import urllib.request; print(urllib.request.urlopen('http://axiom-dgx:8210/v1/models').status)"`.

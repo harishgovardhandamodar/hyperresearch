@@ -44,7 +44,9 @@ services:
       WEBUI_NAME: fox-hyperresearch
       ENABLE_OLLAMA_API: "false"
       ENABLE_OPENAI_API: "true"
-      OPENAI_API_BASE_URLS: ${OPENAI_API_BASE_URLS:-http://axiom-dgx:8210/v1,http://axiom-01-dgx:8210/v1}
+      # NOTE: OpenWebUI splits this variable on ';' (not ','), unlike our
+      # HYPERRESEARCH_LOCAL_BASE_URLS which is comma-separated.
+      OPENAI_API_BASE_URLS: ${OPENAI_API_BASE_URLS:-http://axiom-dgx:8210/v1;http://axiom-01-dgx:8210/v1}
       OPENAI_API_KEYS: ${OPENAI_API_KEYS:-sk-local}
       # First signup (by the provisioner) becomes admin; OpenWebUI then
       # disables further signups automatically. Keep true for provisioning.
