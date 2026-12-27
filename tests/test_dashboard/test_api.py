@@ -63,6 +63,7 @@ class TestReadEndpoints:
 
         detail = client.get(f"/runs/{seeded_run}").json()
         assert detail["manifest"]["vault_tag"] == seeded_run
+        assert detail["query"] == "What do the sources establish?"
         assert detail["report_exists"] is True
 
         report = client.get(f"/runs/{seeded_run}/report")
@@ -93,7 +94,7 @@ class TestDashboardUI:
         assert resp.headers["content-type"].startswith("text/html")
         html = resp.text
         # Stage labels are CSS-uppercased ("Ask" renders as ASK), so match source casing.
-        for marker in ("hyperresearch", "Ask", "Plan", "Gather", "Verify", "Report", "/hyperresearch"):
+        for marker in ("hyperresearch", "Ask", "Plan", "Gather", "Verify", "Report", "/hyperresearch", 'id="workflow"'):
             assert marker in html
 
     def test_info_json(self, tmp_path):

@@ -291,6 +291,7 @@ class DashboardService:
         return {
             "vault_tag": vault_tag,
             "manifest": manifest,
+            "query": _query_from_run_dir(vault.run_dir(vault_tag)),
             "live": live or None,
             "report_exists": (vault.notes_dir / f"final_report_{vault_tag}.md").exists(),
             "run_dir": str(vault.run_dir(vault_tag)),

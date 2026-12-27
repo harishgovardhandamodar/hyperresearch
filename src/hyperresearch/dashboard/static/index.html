@@ -37,6 +37,20 @@
     background: conic-gradient(from 210deg, #f59e0b, #ec4899, #8b5cf6, #60a5fa, #f59e0b);
     box-shadow: inset 0 0 0 3px rgba(255,255,255,.25);
   }
+  .workflow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  @media (max-width: 900px) { .workflow { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }
+  .wf-card { background: #fffdf7; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .wf-card.active { border-color: #8b5cf6; box-shadow: 0 0 0 1px #8b5cf6 inset; }
+  .wf-card h4 { margin: 0 0 10px; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; }
+  .wf-card ul { list-style: none; margin: 0; padding: 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; line-height: 1.9; color: #57544a; }
+  .wf-card li { display: flex; gap: 8px; align-items: baseline; }
+  .wf-card li .ic { width: 14px; text-align: center; flex: none; color: #b8b4a4; }
+  .wf-card li.done { color: #3f4440; }
+  .wf-card li.done .ic { color: #17653a; }
+  .wf-card li.running { color: var(--ink); font-weight: 700; }
+  .wf-card li.running .ic { color: #b07d10; }
+  .wf-card li.failed .ic { color: #c0392b; }
+  .wf-card li .n { margin-left: auto; color: var(--muted); font-size: 10.5px; }
   nav.stages { display: flex; gap: 26px; align-items: center; }
   nav.stages .stage {
     font-size: 11px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--muted);
@@ -165,7 +179,13 @@
 <body>
 <header>
   <div class="brand"><span class="disc"></span>hyperresearch</div>
-  <nav class="stages" id="stages"></nav>
+  <nav class="stages" id="stages">
+    <span class="stage active">Ask</span>
+    <span class="stage">Plan</span>
+    <span class="stage">Gather</span>
+    <span class="stage">Verify</span>
+    <span class="stage">Report</span>
+  </nav>
 </header>
 <div class="track"><div class="fill" id="progressFill"></div></div>
 
@@ -190,6 +210,9 @@
       <button type="submit" id="runButton">RUN</button>
     </form>
   </section>
+
+  <div class="section-head"><span>Workflow</span><span class="hint" id="workflowHint">from ask to report — every step, live</span></div>
+  <div class="workflow" id="workflow"></div>
 
   <div class="section-head"><span>Runs</span><span class="hint" id="runsHint">click a run to view its terminal + report</span></div>
   <div class="runs" id="runs"></div>
@@ -221,6 +244,7 @@ const STAGES = [
 
 let selectedTag = null;
 let selectedManifest = null;
+let selectedQuery = "";
 let pollTimer = null;
 let echoLines = [];
 
@@ -277,6 +301,40 @@ function renderStages(manifest) {
   chat.title = "OpenWebUI chat";
   nav.appendChild(chat);
   $("progressFill").style.width = progress + "%";
+  renderWorkflow(manifest, states, active);
+}
+function renderWorkflow(manifest, states, active) {
+  const wrap = $("workflow");
+  if (!wrap) return;
+  const steps = (manifest && manifest.steps) || {};
+  const expected = expectedSteps(manifest);
+  wrap.innerHTML = "";
+  for (const st of STAGES) {
+    const card = document.createElement("section");
+    card.className = "wf-card" + (st.id === active ? " active" : "");
+    const h = document.createElement("h4");
+    h.textContent = st.label;
+    card.appendChild(h);
+    const ul = document.createElement("ul");
+    for (const s of st.steps) {
+      if (!expected.includes(s)) continue;
+      const status = (steps[s] && steps[s].status) || "pending";
+      const li = document.createElement("li");
+      li.className = status === "pending" ? "" : status;
+      const ic = status === "done" ? "✓" : status === "running" ? "▶" : status === "failed" ? "✗" : "○";
+      li.innerHTML = '<span class="ic">' + ic + "</span><span>" + esc(STEP_LABELS[s] || s) +
+        '</span><span class="n">' + esc(s) + "</span>";
+      ul.appendChild(li);
+    }
+    card.appendChild(ul);
+    wrap.appendChild(card);
+  }
+  const hint = $("workflowHint");
+  if (hint) {
+    hint.textContent = manifest && manifest.vault_tag
+      ? "live status — " + manifest.vault_tag
+      : "from ask to report — every step, live";
+  }
 }
 function line(cls, text) {
   const d = document.createElement("div");
@@ -288,11 +346,11 @@ function renderEvents(events, manifest) {
   const body = $("termBody");
   body.innerHTML = "";
   for (const l of echoLines) body.appendChild(line(l.cls, l.html));
-  if (selectedManifest) {
+  if (selectedQuery) {
     const q = document.createElement("div");
     q.className = "line";
     q.innerHTML = '<span class="prompt">&gt;</span> <span class="user">/hyperresearch ' +
-      esc((selectedManifest && selectedManifest.query) || "") + "</span>";
+      esc(selectedQuery) + "</span>";
     body.appendChild(q);
   }
   if (!events.length && !echoLines.length) {
@@ -319,6 +377,7 @@ async function refreshSelected() {
   try {
     const detail = await getJSON("/runs/" + encodeURIComponent(selectedTag));
     selectedManifest = detail.manifest;
+    selectedQuery = detail.query || (detail.live && detail.live.query) || selectedQuery;
     renderStages(selectedManifest);
     $("termTitle").textContent = "hpr — " + selectedTag;
     const events = await getJSON("/runs/" + encodeURIComponent(selectedTag) + "/events?tail=500");
@@ -365,6 +424,7 @@ async function maybeShowReport() {
 function selectRun(tag, userClicked) {
   selectedTag = tag;
   selectedManifest = null;
+  selectedQuery = "";
   echoLines = [];
   reportLoadedFor = null;
   $("reportPanel").classList.remove("open");
@@ -453,6 +513,9 @@ $("runForm").addEventListener("submit", async (ev) => {
     if (!r.ok) throw new Error(body.detail || ("HTTP " + r.status));
     input.value = "";
     selectedTag = body.vault_tag;
+    selectedQuery = query;
+    selectedManifest = { vault_tag: selectedTag, status: "running", steps: { "1": { status: "running" } } };
+    renderStages(selectedManifest);
     reportLoadedFor = null;
     $("reportPanel").classList.remove("open");
     $("termTitle").textContent = "hpr — " + selectedTag;
