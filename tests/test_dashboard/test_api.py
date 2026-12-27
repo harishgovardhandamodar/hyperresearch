@@ -85,6 +85,24 @@ class TestReadEndpoints:
         assert client.get("/runs/nope-run-123/report").status_code == 404
 
 
+class TestDashboardUI:
+    def test_root_serves_pipeline_dashboard(self, tmp_path):
+        client = TestClient(create_app(tmp_path / "vault"))
+        resp = client.get("/")
+        assert resp.status_code == 200
+        assert resp.headers["content-type"].startswith("text/html")
+        html = resp.text
+        # Stage labels are CSS-uppercased ("Ask" renders as ASK), so match source casing.
+        for marker in ("hyperresearch", "Ask", "Plan", "Gather", "Verify", "Report", "/hyperresearch"):
+            assert marker in html
+
+    def test_info_json(self, tmp_path):
+        client = TestClient(create_app(tmp_path / "vault"))
+        body = client.get("/info").json()
+        assert body["service"] == "fox-hyperresearch dashboard API"
+        assert "GET /runs/{tag}/report" in body["endpoints"]
+
+
 class TestStartRun:
     def _fake(self, calls: list, **overrides):
         def runner(**kwargs):

@@ -6,9 +6,11 @@
 #      the admin (from .env), imports the fox-hyperresearch tool and the
 #      workspace model preset automatically on first up.
 #
-# The API service is NOT published on the host: only OpenWebUI (server-side
-# Tools) can reach it on the internal compose network. Chat traffic goes
-# OpenWebUI -> axiom-dgx:8210/v1 directly (extra_hosts maps the LAN names).
+# The API service publishes the branded pipeline dashboard on
+# ${DASHBOARD_PORT:-3001} (and serves the same API OpenWebUI's Tools use
+# internally). Like the :8210 gateway it is unauthenticated — LAN use only.
+# Chat traffic goes OpenWebUI -> axiom-dgx:8210/v1 directly (extra_hosts
+# maps the LAN names).
 name: fox-hyperresearch
 
 services:
@@ -25,6 +27,8 @@ services:
       - "axiom-01-dgx:${AXIOM_01_DGX_IP:-192.168.1.219}"
     volumes:
       - ${HYPERRESEARCH_VAULT:-./vault}:/vault
+    ports:
+      - "${DASHBOARD_PORT:-3001}:8000"
     expose:
       - "8000"
     healthcheck:

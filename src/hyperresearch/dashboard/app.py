@@ -36,8 +36,10 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
+
+_STATIC_INDEX = Path(__file__).parent / "static" / "index.html"
 
 _TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,80}$")
 _LOCAL_PROFILES = ("local-light", "local", "local-premier")
@@ -395,13 +397,20 @@ def create_app(
     application = FastAPI(title="fox-hyperresearch dashboard API", version="0.1.0")
     application.state.service = service
 
-    @application.get("/")
-    def index() -> dict[str, Any]:
+    @application.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        """Branded pipeline dashboard (ASK/PLAN/GATHER/VERIFY/REPORT + terminal)."""
+        if not _STATIC_INDEX.exists():
+            raise HTTPException(500, f"dashboard UI missing at {_STATIC_INDEX}")
+        return FileResponse(_STATIC_INDEX, media_type="text/html")
+
+    @application.get("/info")
+    def info() -> dict[str, Any]:
         return {
             "service": "fox-hyperresearch dashboard API",
             "vault": str(service.vault_root),
             "endpoints": [
-                "GET /health", "GET /doctor", "POST /runs", "GET /runs",
+                "GET /", "GET /health", "GET /doctor", "POST /runs", "GET /runs",
                 "GET /runs/{tag}", "GET /runs/{tag}/events", "GET /runs/{tag}/report",
                 "POST /runs/{tag}/resume", "GET /runs/{tag}/verify",
             ],

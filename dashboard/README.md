@@ -14,8 +14,15 @@ end for this fork, wired to the **local-only** hyperresearch pipeline:
   `research/notes/final_report_<tag>.md`) exactly as with the CLI.
 
 No cloud AI anywhere: the pipeline enforces the `[local_ai]` local-only
-guard (see `../docs/local-ai.md`), and the API container is not published
-on the host — only OpenWebUI can reach it on the compose network.
+guard (see `../docs/local-ai.md`).
+
+Two front ends share the API service:
+
+- **OpenWebUI chat** on `:3000` with the `fox-hyperresearch` tool + preset.
+- **Pipeline dashboard** on `:3001` (branded ASK → PLAN → GATHER → VERIFY →
+  REPORT header with gradient progress bar, live terminal streaming run
+  events, run list and rendered reports). It is unauthenticated like the
+  `:8210` gateway — LAN use only.
 
 ## Quickstart
 
@@ -72,9 +79,9 @@ by the dashboard.
 
 ## API reference (compose-internal)
 
-Base URL inside the compose network: `http://hyperresearch-api:8000`.
-From the host, use `docker compose exec hyperresearch-api python -c …` or
-temporarily publish port 8000.
+Base URL inside the compose network: `http://hyperresearch-api:8000`;
+from the host/LAN: `http://<this-host>:3001` (the branded dashboard at `/`
+uses the same endpoints).
 
 | Endpoint | Description |
 |---|---|
